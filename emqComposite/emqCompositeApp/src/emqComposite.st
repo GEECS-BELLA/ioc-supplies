@@ -10,8 +10,8 @@
  *
  * Readbacks. i_meas (the unit's measured current), out_rbv (its output) and coil_rbv (the relay
  * coil) are trusted only while connected and below MAJOR severity. Before anything is written,
- * a put that meets an untrusted one is refused (an output-off request excepted: it aborts, which
- * puts the output off as asked); after the first write, any decision or wait that meets one aborts. Immediately before the coil write, the current
+ * a put that meets an untrusted one is refused; after the first write, any decision or wait that
+ * meets one aborts. Immediately before the coil write, the current
  * and the output are read again (pvGet, 2 s) and must be trusted and stamped within the last
  * 2.5 s (the unit polls them every 1 s): a readback that stopped updating without an alarm
  * cannot pass.
@@ -33,12 +33,12 @@
  * An output put (output_CH:SP, the operator's explicit intent) switches the unit's output and
  * reads it back. Nothing else turns an output on.
  *
- * Abort: any failed write, timeout, mismatch or untrusted readback mid-sequence. The output is
- * turned off; until it reads off (trusted) the program retries every 2 s. The relay is never
- * written again. state "aborted" (MAJOR), busy 1, latched until a reset put made AFTER the
- * abort and only once the output's state is known (off, after an abort).
+ * Abort: any failed write, timeout, mismatch or untrusted readback mid-sequence. Nothing is
+ * written: the unit and the relay are left as they are, for the operator. state "aborted"
+ * (MAJOR), busy 1, message "ABORT <reason>", latched until a reset put made AFTER the abort and
+ * only once the output's readback is trusted (its state known, whatever it is).
  *
- * Relay watch while idle: a coil readback that CHANGES aborts (output off): the relay moved. A
+ * Relay watch while idle: a coil readback that CHANGES aborts (nothing written): the relay moved. A
  * coil readback that is merely untrusted (a failed PLC poll, a plctest1 restart) does not touch
  * the output: the magnet goes to "relay_unknown" (MAJOR, puts refused) and back to idle when
  * the readback is trusted again and unchanged; changed, it aborts.
@@ -99,9 +99,8 @@ short  was_on;        /* the output's state when the sequence began */
 short  want_out;
 int    ok;            /* the last write's outcome (CA completion) */
 int    stale;         /* the fresh read before the coil write failed */
-int    off_confirmed; /* the output's state after an abort is known */
+int    out_ok;        /* at a reset: the output's readback trusted now (its state known, whatever it is) */
 int    coil_ok;       /* reset_check: the coil readback, read again, is trusted */
-int    retry_off;     /* 1 after an abort: retry the off until it reads off */
 double t0;            /* when this step began */
 double since;         /* when |I| first read under the threshold in this hold; < 0: not yet */
 double age_i, age_o;
@@ -130,30 +129,12 @@ ss polarity {
             step = 7;  pvPut(step, SYNC);
             strcpy(reason, "restarted");
             strcpy(msg, "restarted: reset to resume"); pvPut(msg, SYNC);
-            off_confirmed = 0;      /* known once the output's readback is trusted */
-            retry_off = 0;          /* nothing is written at start */
             efClear(reset_ev);
         }
         when () {} state aborted
     }
 
     state aborted {
-        when (!off_confirmed && !retry_off && pvConnected(out_rbv) && pvSeverity(out_rbv) < pvSevrMAJOR) {
-            off_confirmed = 1;      /* after a start: the output's state is known, whatever it is */
-        } state aborted
-        when (!off_confirmed && retry_off && out_rbv == 0 && pvConnected(out_rbv) && pvSeverity(out_rbv) < pvSevrMAJOR) {
-            off_confirmed = 1;
-            sprintf(msg, "ABORT %.22s; off", reason); pvPut(msg, SYNC);
-        } state aborted
-        when (!off_confirmed && retry_off && delay(2.0)) {
-            out_sp = 0; pvPut(out_sp, SYNC);
-            sprintf(msg, "%.22s; off unconfirmed", reason); pvPut(msg, SYNC);
-        } state aborted
-        when (reset && !off_confirmed) {
-            reset = 0; pvPut(reset, SYNC);
-            efClear(reset_ev);
-            sprintf(msg, "%.22s; reset: output?", reason); pvPut(msg, SYNC);
-        } state aborted
         when (efTestAndClear(reset_ev) && reset) {
             reset = 0; pvPut(reset, SYNC);
         } state reset_check
@@ -168,7 +149,11 @@ ss polarity {
         entry {
             coil_ok = pvConnected(coil_rbv) && pvGet(coil_rbv, SYNC, 2.0) == pvStatOK
                       && pvConnected(coil_rbv) && pvSeverity(coil_rbv) < pvSevrMAJOR;
+            out_ok = pvConnected(out_rbv) && pvSeverity(out_rbv) < pvSevrMAJOR;   /* its state known now */
         }
+        when (!out_ok) {
+            sprintf(msg, "%.22s; reset: output?", reason); pvPut(msg, SYNC);
+        } state aborted
         when (coil_ok) {
             efClear(sp_ev); efClear(out_ev);
             last_coil = coil_rbv;
@@ -221,18 +206,22 @@ ss polarity {
         } state abort
     }
 
-    /* Nothing has been written yet: an untrusted readback here refuses an output-ON request and touches nothing.
-       An output-OFF request still aborts, as it always did: the abort puts the output off, which is what was asked,
-       and retries until it reads off (the composite is the only network path to that output). */
+    /* Nothing has been written yet. With the output's readback untrusted, an ON request is refused and touches
+       nothing; an OFF request is sent all the same, since it is what the operator asked for, and not waited on
+       ("off sent, readback lost": the operator reads the output when its readback is back). */
     state output_change {
-        when (want_out && !(pvConnected(out_rbv) && pvSeverity(out_rbv) < pvSevrMAJOR)) {
-            strcpy(msg, "refused: output readback lost"); pvPut(msg, SYNC);
+        when (!want_out && !(pvConnected(out_rbv) && pvSeverity(out_rbv) < pvSevrMAJOR)) {
+            out_sp = 0;
+            pvPut(out_sp, SYNC);
+            strcpy(msg, "off sent, readback lost"); pvPut(msg, SYNC);
             efClear(sp_ev); efClear(out_ev);
             busy = 0;  pvPut(busy, SYNC);
         } state idle
         when (!(pvConnected(out_rbv) && pvSeverity(out_rbv) < pvSevrMAJOR)) {
-            strcpy(reason, "output readback lost");
-        } state abort
+            strcpy(msg, "refused: output readback lost"); pvPut(msg, SYNC);
+            efClear(sp_ev); efClear(out_ev);
+            busy = 0;  pvPut(busy, SYNC);
+        } state idle
         when () {
             step = 9;  pvPut(step, SYNC);
             out_sp = want_out;
@@ -510,13 +499,12 @@ ss polarity {
         when (delay(0.1)) {} state setting
     }
 
+    /* An abort leaves the unit and the relay as they are (the maintainer, 2026-12-08: "just leave things as is and let
+       the operator fix what needs to be fixed"): it writes nothing, latches, and says why. Until 2026.12.1b2 it put the
+       output off, under whatever current flowed, and retried every 2 s until the output read off. */
     state abort {
         entry {
             efClear(reset_ev);                     /* only a reset after this abort clears it */
-            out_sp = 0;
-            pvPut(out_sp, SYNC);
-            off_confirmed = 0;
-            retry_off = 1;
             sprintf(msg, "ABORT %.22s", reason); pvPut(msg, SYNC);
             step = 7;  pvPut(step, SYNC);
             busy = 1;  pvPut(busy, SYNC);          /* puts stay refused until reset */
