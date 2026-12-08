@@ -40,13 +40,18 @@ refusal "refused: output readback lost" 2 > /dev/null          # the output-on r
 after=$(refusal "refused: current readback lost" 1)
 echo "after the current's refusal: ${after}"
 [[ "${after}" == 'DBF_STRING:"on" DBF_DOUBLE:1 ' ]] || { echo "the refused put touched the unit"; exit 1; }
+# an abort writes nothing: "I stuck" with the output on leaves it on (set and read back), and a reset clears it
+check '"ABORT I stuck'
+after=$(echo "${out}" | grep -E '^DBF_' | sed -E 's/^(DBF_[A-Z]+:) */\1/; s/ *$//' | awk '/ABORT I stuck/{f=1; next} f' | head -2 | tr '\n' ' ')
+echo "after the I-stuck abort: ${after}"
+[[ "${after}" == 'DBF_STRING:"on" DBF_STRING:"on" ' ]] || { echo "the abort touched the output"; exit 1; }
 # the frozen readback: the flip back to +1 A aborts at the coil, and the coil stays on
 check '"ABORT readback stale at coil'
 last=$(echo "${out}" | grep -E '^DBF_' | awk '/readback stale at coil/{f=1; next} f' | head -1 | tr -d ' ')
 echo "after the stale abort: ${last}"
 [[ "${last}" == 'DBF_STRING:"on"' ]] || { echo "the coil moved on a stale readback"; exit 1; }
-# every abort reason fits the message whole: "ABORT <reason>; off" and
-# "<reason>; off unconfirmed" in 39 characters need a reason of 22 at most
+# every abort reason fits the message whole: "ABORT <reason>" and "<reason>; reset: output?" in 39
+# characters need a reason of 22 at most
 src="${THIS}/../emqComposite/emqCompositeApp/src/emqComposite.st"
 long=$(grep -oE '(strcpy|sprintf)\(reason, "[^"]*"' "${src}" | sed 's/.*, "//; s/"$//' | awk 'length($0) > 22')
 if [[ -n "${long}" ]]; then echo "abort reasons longer than 22: ${long}"; exit 1; fi

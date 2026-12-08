@@ -72,6 +72,20 @@ entities:
       dbpf T:SUP:current_ch1.DISA 0
       dbpf T:SUP:current_ch1.DISS NO_ALARM
       epicsThreadSleep 2
+      # An abort writes nothing: a sign change whose current never falls (the current's readback frozen at
+      # 1 A, no alarm) aborts at the zero timeout with the unit's output still on, then is reset.
+      dbpf T:SUP:current_ch1.DISA 1
+      epicsThreadSleep 1
+      dbpf T:C:current_limit_ch1:SP 1
+      epicsThreadSleep 8
+      dbgf T:C:message_ch1
+      dbgf T:SUP:enable_output_ch1:SP
+      dbgf T:SUP:enable_output_ch1
+      dbpf T:SUP:current_ch1.DISA 0
+      epicsThreadSleep 2
+      dbpf T:C:reset_ch1 1
+      epicsThreadSleep 3
+      dbgf T:C:state_ch1
       # The time-stamp branch of the read before the coil: the output off, the current's
       # readback disabled (DISA: it stops processing, its severity stays NO_ALARM, its value
       # 0), then a flip. The read succeeds, but the stamp is old: abort, the coil not written.

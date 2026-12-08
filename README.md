@@ -119,26 +119,27 @@ MAJOR or worse) is refused: "refused: <which> readback lost", `busy` back to
 restarts can meet that: the client's access rule may already see the
 readback while this program's own channel is still coming back. Until
 2026.12.1b1 these were aborts, which turn the output off under whatever
-current flows, for a request that was never started. An output-off
-request is the exception: it still aborts, which puts the output off as
-asked (the composite is the only network path to that output).
+current flows, for a request that was never started. Since 2026.12.1b2 an
+output request, on or off, is refused the same way.
 
 **Aborts.** Any failed write, timeout, mismatch, or untrusted readback
-mid-sequence turns the output off. The relay is never written again. The
-channel then latches:
+mid-sequence aborts. **An abort writes nothing**: the unit (its current and
+output) and the relay are left as they are, for the operator to put right
+(the maintainer, 2026-12-08: "just leave things as is and let the operator
+fix what needs to be fixed"). The channel latches:
 - `state` goes to `aborted` (MAJOR), and `busy` to 1;
-- `message` says why;
-- the output is read back. Until it reads off, the program retries the
-  off every 2 s and says "<reason>; off unconfirmed". Once it reads off, the
-  message is "ABORT <reason>; off". Reasons are at most 22 characters.
+- `message` is "ABORT <reason>"; reasons are at most 22 characters.
 
-An abort while current still flows (for example "I stuck: 0.5 A") turns the
-output off under load. That is the specified behaviour, and it is the
-inductive-kick case in the maintainer's open flyback question.
+A sequence aborted part-way stops where it was: an abort during zeroing
+leaves the unit at 0 A programmed with its output on; after the output went
+off it stays off; the relay is wherever it was. Until 2026.12.1b2 an abort
+put the output off, under whatever current flowed (the inductive kick of the
+maintainer's flyback question), and retried every 2 s until it read off.
 
 **Reset.** A reset is taken only in `aborted`, only if it was made after the
-abort (its event flag is cleared on abort entry), and only once the output
-reads off. It is also taken only while the relay's coil readback is trusted
+abort (its event flag is cleared on abort entry), and only once the
+output's readback is trusted (its state known, whatever it is; otherwise
+"<reason>; reset: output?"). It is also taken only while the relay's coil readback is trusted
 at that moment: connected, read again (`pvGet`, 2 s), and below MAJOR.
 Otherwise the message says "<reason>; reset: relay?" and the channel stays
 latched. Without this, a reset after a start with plctest1 down would take a
@@ -148,9 +149,10 @@ stamp is no age, and the read itself is the check. A reset that arrives in any o
 nothing. The instance's access security refuses it anyway unless the state
 is `aborted`.
 
-**Relay watch.** A coil readback that changes aborts, with the output off:
-the relay moved, whether by a PLC reboot, NI's shared-variable engine or a
-spoofing client. It cannot prevent the hot switch, only limit it.
+**Relay watch.** A coil readback that changes aborts (nothing written): the
+relay moved, whether by a PLC reboot, NI's shared-variable engine or a
+spoofing client. The latch refuses every put until the operator has looked
+and reset.
 
 A coil readback that is merely untrusted while idle (one failed PLC poll, or
 a plctest1 restart) does **not** touch the output. The magnet goes to
