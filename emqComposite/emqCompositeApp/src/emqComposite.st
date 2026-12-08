@@ -220,10 +220,14 @@ ss polarity {
         } state abort
     }
 
+    /* Nothing has been written yet: an untrusted readback here refuses the request and touches nothing. An abort
+       would turn the output off, under whatever current flows, for a request that was never started. */
     state output_change {
         when (!(pvConnected(out_rbv) && pvSeverity(out_rbv) < pvSevrMAJOR)) {
-            strcpy(reason, "output readback lost");
-        } state abort
+            strcpy(msg, "refused: output readback lost"); pvPut(msg, SYNC);
+            efClear(sp_ev); efClear(out_ev);
+            busy = 0;  pvPut(busy, SYNC);
+        } state idle
         when () {
             step = 9;  pvPut(step, SYNC);
             out_sp = want_out;
@@ -250,16 +254,27 @@ ss polarity {
         when (delay(0.1)) {} state output_change_wait
     }
 
+    /* Nothing has been written yet: a readback the program cannot trust refuses the put and touches nothing (an
+       untrusted relay readback then takes idle to relay_unknown, as it would have anyway). These were aborts, which
+       turn the output off: a put that slipped in while this IOC's channel to a restarted unit IOC was still coming
+       back, when the client's access rule already saw the readback, ended as an output switched off under current
+       (geecs-epics, fake bench partners-starting, 2026-12-08). */
     state decide {
         when (!(pvConnected(coil_rbv) && pvSeverity(coil_rbv) < pvSevrMAJOR)) {
-            strcpy(reason, "relay readback lost");
-        } state abort
+            strcpy(msg, "refused: relay readback lost"); pvPut(msg, SYNC);
+            efClear(sp_ev); efClear(out_ev);
+            busy = 0;  pvPut(busy, SYNC);
+        } state idle
         when (!(pvConnected(out_rbv) && pvSeverity(out_rbv) < pvSevrMAJOR)) {
-            strcpy(reason, "output readback lost");
-        } state abort
+            strcpy(msg, "refused: output readback lost"); pvPut(msg, SYNC);
+            efClear(sp_ev); efClear(out_ev);
+            busy = 0;  pvPut(busy, SYNC);
+        } state idle
         when (!(pvConnected(i_meas) && pvSeverity(i_meas) < pvSevrMAJOR)) {
-            strcpy(reason, "current readback lost");
-        } state abort
+            strcpy(msg, "refused: current readback lost"); pvPut(msg, SYNC);
+            efClear(sp_ev); efClear(out_ev);
+            busy = 0;  pvPut(busy, SYNC);
+        } state idle
         when (!pvConnected(imax) || !pvConnected(threshold) || !pvConnected(hold) || !pvConnected(settle)
               || !pvConnected(zero_timeout) || !pvConnected(out_timeout) || !pvConnected(coil_timeout)) {
             strcpy(msg, "refused: a named value is missing"); pvPut(msg, SYNC);

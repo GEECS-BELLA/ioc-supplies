@@ -108,6 +108,15 @@ count only while they are connected and below MAJOR severity.
 the program (front panel, interlock), the sequence aborts. An output someone
 else turned off is never turned back on.
 
+**Refusals before anything is written.** A put whose relay, output or
+current readback the program cannot trust at that moment (disconnected, or
+MAJOR or worse) is refused: "refused: <which> readback lost", `busy` back to
+0, nothing written, the output untouched. A put made just as a unit IOC
+restarts can meet that: the client's access rule may already see the
+readback while this program's own channel is still coming back. Until
+2026.12.1b1 these were aborts, which turn the output off under whatever
+current flows, for a request that was never started.
+
 **Aborts.** Any failed write, timeout, mismatch, or untrusted readback
 mid-sequence turns the output off. The relay is never written again. The
 channel then latches:

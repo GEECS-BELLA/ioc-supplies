@@ -23,6 +23,11 @@ case "${vals}" in
   'DBF_STRING:"on"'*) ;;
   *) echo "the coil did not read on after the flip"; exit 1 ;;
 esac
+# an untrusted readback at the put: refused, idle, nothing written (the output still on, the unit still at 1 A)
+check '"refused: output readback lost"'
+after=$(echo "${out}" | grep -E '^DBF_' | awk '/refused: output readback lost/{f=1; next} f' | head -2 | tr -d ' ' | tr '\n' ' ')
+echo "after the refusal: ${after}"
+[[ "${after}" == 'DBF_STRING:"on" DBF_DOUBLE:1 ' ]] || { echo "the refused put touched the unit"; exit 1; }
 # the frozen readback: the flip back to +1 A aborts at the coil, and the coil stays on
 check '"ABORT readback stale at coil'
 last=$(echo "${out}" | grep -E '^DBF_' | awk '/readback stale at coil/{f=1; next} f' | head -1 | tr -d ' ')
