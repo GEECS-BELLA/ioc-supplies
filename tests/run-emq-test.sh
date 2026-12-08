@@ -26,11 +26,11 @@ esac
 # an untrusted readback at the put: refused, the state idle, nothing written (the output still on, the unit at 1 A)
 refusal() {   # refusal <message> <n>: the n-th such message; the state line before it idle, the two after it the unit's
   local m=$1 n=$2 lines
-  lines=$(echo "${out}" | grep -E '^DBF_' | tr -d ' ')
+  lines=$(echo "${out}" | grep -E '^DBF_' | sed -E 's/^(DBF_[A-Z]+:) */\1/; s/ *$//')     # inner spaces kept
   local at; at=$(echo "${lines}" | grep -n -F "DBF_STRING:\"$m\"" | sed -n "${n}p" | cut -d: -f1)
-  [[ -n "${at}" ]] || { echo "MISSING: \"$m\" (occurrence $n)"; exit 1; }
+  [[ -n "${at}" ]] || { echo "MISSING: \"$m\" (occurrence $n)" >&2; exit 1; }
   local before; before=$(echo "${lines}" | sed -n "$((at - 1))p")
-  [[ "${before}" == 'DBF_STRING:"idle"' ]] || { echo "not idle after \"$m\": ${before}"; exit 1; }
+  [[ "${before}" == 'DBF_STRING:"idle"' ]] || { echo "not idle after \"$m\": ${before}" >&2; exit 1; }
   echo "${lines}" | sed -n "$((at + 1)),$((at + 2))p" | tr '\n' ' '
 }
 after=$(refusal "refused: output readback lost" 1)
