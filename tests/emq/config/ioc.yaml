@@ -37,6 +37,41 @@ entities:
       epicsThreadSleep 2
       dbgf T:C:message_ch1
       dbgf T:PLC:do_ch15
+      # A put while a readback is untrusted is refused before anything is written: the output's
+      # readback INVALID (disabled with DISS INVALID), then a same-sign set; the output stays on, the
+      # unit keeps its 1 A, the state idle. Then the readback back.
+      dbpf T:SUP:enable_output_ch1.DISS INVALID
+      dbpf T:SUP:enable_output_ch1.DISA 1
+      dbpf T:SUP:enable_output_ch1.PROC 1
+      epicsThreadSleep 1
+      dbpf T:C:current_limit_ch1:SP -2
+      epicsThreadSleep 2
+      dbgf T:C:state_ch1
+      dbgf T:C:message_ch1
+      dbgf T:SUP:enable_output_ch1:SP
+      dbgf T:SUP:current_limit_ch1
+      # ... and an output-ON request met so is refused too (an output-OFF request would abort: off, as asked)
+      dbpf T:C:output_ch1:SP 1
+      epicsThreadSleep 2
+      dbgf T:C:state_ch1
+      dbgf T:C:message_ch1
+      dbpf T:SUP:enable_output_ch1.DISA 0
+      dbpf T:SUP:enable_output_ch1.PROC 1
+      epicsThreadSleep 1
+      # The current's readback INVALID (it scans every second, disabled with DISS INVALID): a same-sign put is
+      # refused; then the readback back, DISS as it was for the stale test below.
+      dbpf T:SUP:current_ch1.DISS INVALID
+      dbpf T:SUP:current_ch1.DISA 1
+      epicsThreadSleep 2
+      dbpf T:C:current_limit_ch1:SP -3
+      epicsThreadSleep 2
+      dbgf T:C:state_ch1
+      dbgf T:C:message_ch1
+      dbgf T:SUP:enable_output_ch1:SP
+      dbgf T:SUP:current_limit_ch1
+      dbpf T:SUP:current_ch1.DISA 0
+      dbpf T:SUP:current_ch1.DISS NO_ALARM
+      epicsThreadSleep 2
       # The time-stamp branch of the read before the coil: the output off, the current's
       # readback disabled (DISA: it stops processing, its severity stays NO_ALARM, its value
       # 0), then a flip. The read succeeds, but the stamp is old: abort, the coil not written.

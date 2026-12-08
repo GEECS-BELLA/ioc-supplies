@@ -9,8 +9,9 @@
  * "aborted".
  *
  * Readbacks. i_meas (the unit's measured current), out_rbv (its output) and coil_rbv (the relay
- * coil) are trusted only while connected and below MAJOR severity. Mid-sequence, any decision
- * or wait that meets an untrusted one aborts. Immediately before the coil write, the current
+ * coil) are trusted only while connected and below MAJOR severity. Before anything is written,
+ * a put that meets an untrusted one is refused (an output-off request excepted: it aborts, which
+ * puts the output off as asked); after the first write, any decision or wait that meets one aborts. Immediately before the coil write, the current
  * and the output are read again (pvGet, 2 s) and must be trusted and stamped within the last
  * 2.5 s (the unit polls them every 1 s): a readback that stopped updating without an alarm
  * cannot pass.
@@ -220,7 +221,15 @@ ss polarity {
         } state abort
     }
 
+    /* Nothing has been written yet: an untrusted readback here refuses an output-ON request and touches nothing.
+       An output-OFF request still aborts, as it always did: the abort puts the output off, which is what was asked,
+       and retries until it reads off (the composite is the only network path to that output). */
     state output_change {
+        when (want_out && !(pvConnected(out_rbv) && pvSeverity(out_rbv) < pvSevrMAJOR)) {
+            strcpy(msg, "refused: output readback lost"); pvPut(msg, SYNC);
+            efClear(sp_ev); efClear(out_ev);
+            busy = 0;  pvPut(busy, SYNC);
+        } state idle
         when (!(pvConnected(out_rbv) && pvSeverity(out_rbv) < pvSevrMAJOR)) {
             strcpy(reason, "output readback lost");
         } state abort
@@ -250,16 +259,27 @@ ss polarity {
         when (delay(0.1)) {} state output_change_wait
     }
 
+    /* Nothing has been written yet: a readback the program cannot trust refuses the put and touches nothing (an
+       untrusted relay readback then takes idle to relay_unknown, as it would have anyway). These were aborts, which
+       turn the output off: a put that slipped in while this IOC's channel to a restarted unit IOC was still coming
+       back, when the client's access rule already saw the readback, ended as an output switched off under current
+       (geecs-epics, fake bench partners-starting, 2026-12-08). */
     state decide {
         when (!(pvConnected(coil_rbv) && pvSeverity(coil_rbv) < pvSevrMAJOR)) {
-            strcpy(reason, "relay readback lost");
-        } state abort
+            strcpy(msg, "refused: relay readback lost"); pvPut(msg, SYNC);
+            efClear(sp_ev); efClear(out_ev);
+            busy = 0;  pvPut(busy, SYNC);
+        } state idle
         when (!(pvConnected(out_rbv) && pvSeverity(out_rbv) < pvSevrMAJOR)) {
-            strcpy(reason, "output readback lost");
-        } state abort
+            strcpy(msg, "refused: output readback lost"); pvPut(msg, SYNC);
+            efClear(sp_ev); efClear(out_ev);
+            busy = 0;  pvPut(busy, SYNC);
+        } state idle
         when (!(pvConnected(i_meas) && pvSeverity(i_meas) < pvSevrMAJOR)) {
-            strcpy(reason, "current readback lost");
-        } state abort
+            strcpy(msg, "refused: current readback lost"); pvPut(msg, SYNC);
+            efClear(sp_ev); efClear(out_ev);
+            busy = 0;  pvPut(busy, SYNC);
+        } state idle
         when (!pvConnected(imax) || !pvConnected(threshold) || !pvConnected(hold) || !pvConnected(settle)
               || !pvConnected(zero_timeout) || !pvConnected(out_timeout) || !pvConnected(coil_timeout)) {
             strcpy(msg, "refused: a named value is missing"); pvPut(msg, SYNC);
