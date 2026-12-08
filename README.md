@@ -120,7 +120,9 @@ restarts can meet that: the client's access rule may already see the
 readback while this program's own channel is still coming back. Until
 2026.12.1b1 these were aborts, which turn the output off under whatever
 current flows, for a request that was never started. Since 2026.12.1b2 an
-output request, on or off, is refused the same way.
+output ON request is refused the same way; an output OFF request is sent all the
+same (what the operator asked for) and not waited on: "off sent, readback
+lost".
 
 **Aborts.** Any failed write, timeout, mismatch, or untrusted readback
 mid-sequence aborts. **An abort writes nothing**: the unit (its current and
@@ -130,16 +132,20 @@ fix what needs to be fixed"). The channel latches:
 - `state` goes to `aborted` (MAJOR), and `busy` to 1;
 - `message` is "ABORT <reason>"; reasons are at most 22 characters.
 
-A sequence aborted part-way stops where it was: an abort during zeroing
-leaves the unit at 0 A programmed with its output on; after the output went
-off it stays off; the relay is wherever it was. Until 2026.12.1b2 an abort
+A sequence aborted part-way stops where it was. By step: in steps 1-2
+(zeroing) the unit is at 0 A programmed, its output as it was; in steps 3-6
+(output off, the coil, the settle) the output is off; in steps 7-8 (output
+on, |value|) the output is on, at 0 A or |value|. The relay is wherever it
+was. While aborted every put but the reset is refused, so the operator's way
+to the output is the reset and then `output_CH:SP`; if the reset is refused
+too (the coil's readback lost, u-plc down), the unit's front panel. Until 2026.12.1b2 an abort
 put the output off, under whatever current flowed (the inductive kick of the
 maintainer's flyback question), and retried every 2 s until it read off.
 
 **Reset.** A reset is taken only in `aborted`, only if it was made after the
-abort (its event flag is cleared on abort entry), and only once the
-output's readback is trusted (its state known, whatever it is; otherwise
-"<reason>; reset: output?"). It is also taken only while the relay's coil readback is trusted
+abort (its event flag is cleared on abort entry), and only while the
+output's readback is trusted at that moment (its state known, whatever it
+is; otherwise "<reason>; reset: output?"). It is also taken only while the relay's coil readback is trusted
 at that moment: connected, read again (`pvGet`, 2 s), and below MAJOR.
 Otherwise the message says "<reason>; reset: relay?" and the channel stays
 latched. Without this, a reset after a start with plctest1 down would take a

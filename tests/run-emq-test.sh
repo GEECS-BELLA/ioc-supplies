@@ -45,6 +45,8 @@ check '"ABORT I stuck'
 after=$(echo "${out}" | grep -E '^DBF_' | sed -E 's/^(DBF_[A-Z]+:) */\1/; s/ *$//' | awk '/ABORT I stuck/{f=1; next} f' | head -2 | tr '\n' ' ')
 echo "after the I-stuck abort: ${after}"
 [[ "${after}" == 'DBF_STRING:"on" DBF_STRING:"on" ' ]] || { echo "the abort touched the output"; exit 1; }
+after=$(echo "${out}" | grep -E '^DBF_' | sed -E 's/^(DBF_[A-Z]+:) */\1/; s/ *$//' | awk '/ABORT I stuck/{f=1; next} f' | grep -F 'DBF_STRING:"idle"' | head -1)
+[[ -n "${after}" ]] || { echo "the reset after the I-stuck abort was not taken"; exit 1; }
 # the frozen readback: the flip back to +1 A aborts at the coil, and the coil stays on
 check '"ABORT readback stale at coil'
 last=$(echo "${out}" | grep -E '^DBF_' | awk '/readback stale at coil/{f=1; next} f' | head -1 | tr -d ' ')

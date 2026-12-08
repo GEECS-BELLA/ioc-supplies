@@ -99,7 +99,7 @@ short  was_on;        /* the output's state when the sequence began */
 short  want_out;
 int    ok;            /* the last write's outcome (CA completion) */
 int    stale;         /* the fresh read before the coil write failed */
-int    out_known;     /* the output's state is known: its readback trusted since the latch */
+int    out_ok;        /* at a reset: the output's readback trusted now (its state known, whatever it is) */
 int    coil_ok;       /* reset_check: the coil readback, read again, is trusted */
 double t0;            /* when this step began */
 double since;         /* when |I| first read under the threshold in this hold; < 0: not yet */
@@ -129,21 +129,12 @@ ss polarity {
             step = 7;  pvPut(step, SYNC);
             strcpy(reason, "restarted");
             strcpy(msg, "restarted: reset to resume"); pvPut(msg, SYNC);
-            out_known = 0;          /* known once the output's readback is trusted */
             efClear(reset_ev);
         }
         when () {} state aborted
     }
 
     state aborted {
-        when (!out_known && pvConnected(out_rbv) && pvSeverity(out_rbv) < pvSevrMAJOR) {
-            out_known = 1;          /* the output's state is known, whatever it is: nothing is written to it */
-        } state aborted
-        when (reset && !out_known) {
-            reset = 0; pvPut(reset, SYNC);
-            efClear(reset_ev);
-            sprintf(msg, "%.22s; reset: output?", reason); pvPut(msg, SYNC);
-        } state aborted
         when (efTestAndClear(reset_ev) && reset) {
             reset = 0; pvPut(reset, SYNC);
         } state reset_check
@@ -158,7 +149,11 @@ ss polarity {
         entry {
             coil_ok = pvConnected(coil_rbv) && pvGet(coil_rbv, SYNC, 2.0) == pvStatOK
                       && pvConnected(coil_rbv) && pvSeverity(coil_rbv) < pvSevrMAJOR;
+            out_ok = pvConnected(out_rbv) && pvSeverity(out_rbv) < pvSevrMAJOR;   /* its state known now */
         }
+        when (!out_ok) {
+            sprintf(msg, "%.22s; reset: output?", reason); pvPut(msg, SYNC);
+        } state aborted
         when (coil_ok) {
             efClear(sp_ev); efClear(out_ev);
             last_coil = coil_rbv;
@@ -211,9 +206,17 @@ ss polarity {
         } state abort
     }
 
-    /* Nothing has been written yet: an untrusted readback here refuses the request, on or off, and touches nothing
-       (an abort would now write nothing either). */
+    /* Nothing has been written yet. With the output's readback untrusted, an ON request is refused and touches
+       nothing; an OFF request is sent all the same, since it is what the operator asked for, and not waited on
+       ("off sent, readback lost": the operator reads the output when its readback is back). */
     state output_change {
+        when (!want_out && !(pvConnected(out_rbv) && pvSeverity(out_rbv) < pvSevrMAJOR)) {
+            out_sp = 0;
+            pvPut(out_sp, SYNC);
+            strcpy(msg, "off sent, readback lost"); pvPut(msg, SYNC);
+            efClear(sp_ev); efClear(out_ev);
+            busy = 0;  pvPut(busy, SYNC);
+        } state idle
         when (!(pvConnected(out_rbv) && pvSeverity(out_rbv) < pvSevrMAJOR)) {
             strcpy(msg, "refused: output readback lost"); pvPut(msg, SYNC);
             efClear(sp_ev); efClear(out_ev);
@@ -502,7 +505,6 @@ ss polarity {
     state abort {
         entry {
             efClear(reset_ev);                     /* only a reset after this abort clears it */
-            out_known = 0;
             sprintf(msg, "ABORT %.22s", reason); pvPut(msg, SYNC);
             step = 7;  pvPut(step, SYNC);
             busy = 1;  pvPut(busy, SYNC);          /* puts stay refused until reset */

@@ -50,7 +50,7 @@ entities:
       dbgf T:C:message_ch1
       dbgf T:SUP:enable_output_ch1:SP
       dbgf T:SUP:current_limit_ch1
-      # ... and an output-ON request met so is refused too (an output-OFF request would abort: off, as asked)
+      # ... and an output-ON request met so is refused too (an OFF request would be sent: "off sent, readback lost")
       dbpf T:C:output_ch1:SP 1
       epicsThreadSleep 2
       dbgf T:C:state_ch1
