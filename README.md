@@ -42,7 +42,9 @@ starts the IOC with the composite's records, local stand-ins for the unit
 and the relay, and one `emqComposite` instance. It checks that a flip ends
 "polarity neg", that an out-of-range put is refused, and that a flip with the
 current's readback frozen (`DISA`: no alarm, an old time stamp) aborts at the
-coil with the coil unmoved. It also fails if any abort reason in the source is
+coil with the coil unmoved. It checks that a put met with an INVALID output
+or current readback is refused, the state idle and the unit untouched, and
+that an output-on request met so is refused too. It also fails if any abort reason in the source is
 longer than 22 characters, so every message carries its reason whole.
 
 The repository is public. The ghcr package was created while the repository
@@ -79,7 +81,9 @@ named values.
 
 **Trusted readbacks.** The unit's current, its output and the relay's coil
 count only while they are connected and below MAJOR severity.
-- **Mid-sequence**, a decision or a wait that meets an untrusted one aborts.
+- **Before anything is written**, a put that meets an untrusted one is
+  refused (below); **after the first write**, a decision or a wait that
+  meets one aborts.
 - **Before the coil write**, the current and the output are read again
   (`pvGet`, 2 s). Each must be stamped within 2.5 s, trusted, under the
   threshold and off. A readback that stopped updating without an alarm
@@ -115,7 +119,9 @@ MAJOR or worse) is refused: "refused: <which> readback lost", `busy` back to
 restarts can meet that: the client's access rule may already see the
 readback while this program's own channel is still coming back. Until
 2026.12.1b1 these were aborts, which turn the output off under whatever
-current flows, for a request that was never started.
+current flows, for a request that was never started. An output-off
+request is the exception: it still aborts, which puts the output off as
+asked (the composite is the only network path to that output).
 
 **Aborts.** Any failed write, timeout, mismatch, or untrusted readback
 mid-sequence turns the output off. The relay is never written again. The

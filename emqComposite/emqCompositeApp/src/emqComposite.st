@@ -9,8 +9,9 @@
  * "aborted".
  *
  * Readbacks. i_meas (the unit's measured current), out_rbv (its output) and coil_rbv (the relay
- * coil) are trusted only while connected and below MAJOR severity. Mid-sequence, any decision
- * or wait that meets an untrusted one aborts. Immediately before the coil write, the current
+ * coil) are trusted only while connected and below MAJOR severity. Before anything is written,
+ * a put that meets an untrusted one is refused (an output-off request excepted: it aborts, which
+ * puts the output off as asked); after the first write, any decision or wait that meets one aborts. Immediately before the coil write, the current
  * and the output are read again (pvGet, 2 s) and must be trusted and stamped within the last
  * 2.5 s (the unit polls them every 1 s): a readback that stopped updating without an alarm
  * cannot pass.
@@ -220,14 +221,18 @@ ss polarity {
         } state abort
     }
 
-    /* Nothing has been written yet: an untrusted readback here refuses the request and touches nothing. An abort
-       would turn the output off, under whatever current flows, for a request that was never started. */
+    /* Nothing has been written yet: an untrusted readback here refuses an output-ON request and touches nothing.
+       An output-OFF request still aborts, as it always did: the abort puts the output off, which is what was asked,
+       and retries until it reads off (the composite is the only network path to that output). */
     state output_change {
-        when (!(pvConnected(out_rbv) && pvSeverity(out_rbv) < pvSevrMAJOR)) {
+        when (want_out && !(pvConnected(out_rbv) && pvSeverity(out_rbv) < pvSevrMAJOR)) {
             strcpy(msg, "refused: output readback lost"); pvPut(msg, SYNC);
             efClear(sp_ev); efClear(out_ev);
             busy = 0;  pvPut(busy, SYNC);
         } state idle
+        when (!(pvConnected(out_rbv) && pvSeverity(out_rbv) < pvSevrMAJOR)) {
+            strcpy(reason, "output readback lost");
+        } state abort
         when () {
             step = 9;  pvPut(step, SYNC);
             out_sp = want_out;

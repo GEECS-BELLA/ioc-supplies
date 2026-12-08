@@ -23,10 +23,22 @@ case "${vals}" in
   'DBF_STRING:"on"'*) ;;
   *) echo "the coil did not read on after the flip"; exit 1 ;;
 esac
-# an untrusted readback at the put: refused, idle, nothing written (the output still on, the unit still at 1 A)
-check '"refused: output readback lost"'
-after=$(echo "${out}" | grep -E '^DBF_' | awk '/refused: output readback lost/{f=1; next} f' | head -2 | tr -d ' ' | tr '\n' ' ')
+# an untrusted readback at the put: refused, the state idle, nothing written (the output still on, the unit at 1 A)
+refusal() {   # refusal <message> <n>: the n-th such message; the state line before it idle, the two after it the unit's
+  local m=$1 n=$2 lines
+  lines=$(echo "${out}" | grep -E '^DBF_' | tr -d ' ')
+  local at; at=$(echo "${lines}" | grep -n -F "DBF_STRING:\"$m\"" | sed -n "${n}p" | cut -d: -f1)
+  [[ -n "${at}" ]] || { echo "MISSING: \"$m\" (occurrence $n)"; exit 1; }
+  local before; before=$(echo "${lines}" | sed -n "$((at - 1))p")
+  [[ "${before}" == 'DBF_STRING:"idle"' ]] || { echo "not idle after \"$m\": ${before}"; exit 1; }
+  echo "${lines}" | sed -n "$((at + 1)),$((at + 2))p" | tr '\n' ' '
+}
+after=$(refusal "refused: output readback lost" 1)
 echo "after the refusal: ${after}"
+[[ "${after}" == 'DBF_STRING:"on" DBF_DOUBLE:1 ' ]] || { echo "the refused put touched the unit"; exit 1; }
+refusal "refused: output readback lost" 2 > /dev/null          # the output-on request, refused, idle
+after=$(refusal "refused: current readback lost" 1)
+echo "after the current's refusal: ${after}"
 [[ "${after}" == 'DBF_STRING:"on" DBF_DOUBLE:1 ' ]] || { echo "the refused put touched the unit"; exit 1; }
 # the frozen readback: the flip back to +1 A aborts at the coil, and the coil stays on
 check '"ABORT readback stale at coil'
