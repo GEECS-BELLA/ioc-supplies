@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=/epics/ibek-defs/ioc.schema.json
+#
+# CI's restart cases of emqComposite (tests/run-emq-test.sh): mounted over
+# tests/emq/config/ioc.yaml, with /state holding the state file the case
+# seeds. The program starts, its state and message are printed; then a flip
+# to -1 A (the coil stand-in starts at 0: positive), which runs only if the
+# start went idle (the test reads the state file meanwhile, from outside),
+# and the state, message and coil again.
+ioc_name: emqtest
+description: emqComposite's start from its state file, in CI
+
+entities:
+  - type: epics.StartupCommand
+    command: |
+      dbLoadRecords("/epics/ioc/config/standins.db")
+      dbLoadRecords("/epics/ioc/config/restart_scan.db")
+      dbLoadRecords("/epics/ioc/config/emq_named_values.db", "P=T:C:,ZERO_THRESHOLD_A=0.05,ZERO_HOLD_S=0.3,ZERO_TIMEOUT_S=5,OUTPUT_TIMEOUT_S=5,COIL_TIMEOUT_S=3,CONTACT_SETTLE_S=0.2,IMAX_A=10")
+      dbLoadRecords("/epics/ioc/config/emq_composite.template", "P=T:C:,CH=ch1,COIL=15,NEG=1,IMAX=10,IHIHI=10.000000001,IDRVH=11,ASG=DEFAULT,RASG=DEFAULT,SUP=T:SUP:,PLC=T:PLC:")
+
+  - type: epics.PostStartupCommand
+    command: |
+      seq emqComposite, "P=T:C:,CH=ch1,SUP=T:SUP:,PLC=T:PLC:,COIL=15,STATE=/state"
+      epicsThreadSleep 3
+      dbgf T:C:state_ch1
+      dbgf T:C:message_ch1
+      dbpf T:C:current_limit_ch1:SP -1
+      epicsThreadSleep 6
+      dbgf T:C:state_ch1
+      dbgf T:C:message_ch1
+      dbgf T:PLC:do_ch15

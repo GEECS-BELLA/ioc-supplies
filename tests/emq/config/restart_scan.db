@@ -1,0 +1,4 @@
+# restart.yaml only: the output stand-in's readback stamped every second, as the
+# real unit's is polled (the read before the coil wants it within 2.5 s).
+# Loaded after standins.db, it adds this field to that record.
+record(bi, "T:SUP:enable_output_ch1") { field(SCAN, "1 second") }

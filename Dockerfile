@@ -72,11 +72,13 @@ RUN ibek support apt-install-runtime-packages
 # neither. start.sh's `ibek runtime generate2` removes and recreates
 # /epics/runtime, so the user owns /epics itself (not recursively) and the
 # runtime folder. The image's default user stays root for every other
-# instance.
+# instance. /epics/emq-state is where the composite keeps its restart state
+# (emqComposite's STATE): owned by the user here, so a new named volume mounted
+# on it takes that owner.
 RUN groupadd --system --gid 1990 emq_composite \
     && useradd --system --uid 1990 --gid 1990 --no-create-home --shell /usr/sbin/nologin emq_composite \
-    && mkdir -p /epics/runtime \
-    && chown emq_composite:emq_composite /epics /epics/runtime
+    && mkdir -p /epics/runtime /epics/emq-state \
+    && chown emq_composite:emq_composite /epics /epics/runtime /epics/emq-state
 
 # launch the startup script with stdio-expose to allow console connections
 CMD ["bash", "-c", "${IOC}/start.sh"]
