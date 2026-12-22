@@ -66,6 +66,7 @@ check '"restarted, no saved state: reset"'
 [[ "$(cat "${STATE}/emq_ch1.state")" == "dirty latched" ]] || { echo "after the run the state file reads: $(cat "${STATE}/emq_ch1.state")"; exit 1; }
 # start <file content>: a start from that state file (restart.yaml); prints the DBF lines with inner spaces kept
 start() {
+  rm -f "${STATE}/emq_ch1.state"                         # the container's (root's) file: replaced, not rewritten
   printf '%s' "$1" > "${STATE}/emq_ch1.state"
   $docker run --rm --security-opt=label=disable -v "${THIS}/emq/config:/epics/ioc/config:ro" \
       -v "${THIS}/emq/restart.yaml:/epics/ioc/config/ioc.yaml:ro" -v "${STATE}:/state" \
