@@ -99,9 +99,9 @@ case_ "clean" $'clean coil=0\n' \
 case_ "relay moved" $'clean coil=1\n' \
   'DBF_STRING:"aborted" DBF_STRING:"restarted, relay moved: reset" DBF_DOUBLE:-1 DBF_STRING:"aborted" DBF_STRING:"restarted, relay moved: reset" DBF_STRING:"off" ' \
   "dirty latched"
-# Killed mid-sequence: latched.
+# Killed mid-sequence: latched (SEQ: the seed itself, read before the start rewrites it).
 case_ "mid-sequence" $'dirty sequence\n' \
-  'DBF_STRING:"aborted" DBF_STRING:"restarted mid-sequence: reset" DBF_DOUBLE:-1 DBF_STRING:"aborted" DBF_STRING:"restarted mid-sequence: reset" DBF_STRING:"off" ' \
+  'DBF_STRING:"aborted" DBF_STRING:"restarted mid-sequence: reset" DBF_DOUBLE:-1 DBF_STRING:"aborted" DBF_STRING:"restarted mid-sequence: reset" DBF_STRING:"off" SEQ' \
   "dirty latched"
 # Latched before the restart: still latched.
 case_ "latched" $'dirty latched\n' \
