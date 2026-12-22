@@ -4,8 +4,8 @@
 # tests/emq/config/ioc.yaml, with /state holding the state file the case
 # seeds. The program starts, its state and message are printed; then a flip
 # to -1 A (the coil stand-in starts at 0: positive), which runs only if the
-# start went idle, the state file half a second in (MID), and the state,
-# message and coil again.
+# start went idle (the test reads the state file meanwhile, from outside),
+# and the state, message and coil again.
 ioc_name: emqtest
 description: emqComposite's start from its state file, in CI
 
@@ -24,8 +24,6 @@ entities:
       dbgf T:C:state_ch1
       dbgf T:C:message_ch1
       dbpf T:C:current_limit_ch1:SP -1
-      epicsThreadSleep 0.5
-      system "echo MID $(cat /state/emq_ch1.state)"
       epicsThreadSleep 6
       dbgf T:C:state_ch1
       dbgf T:C:message_ch1
