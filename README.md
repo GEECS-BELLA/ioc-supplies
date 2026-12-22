@@ -72,7 +72,11 @@ nothing else of value, and the composite's config is mounted read-only.
 
 The program `emqComposite` runs once per magnet, after iocInit:
 
-    seq emqComposite, "P=undulator:emqtest1:,CH=ch1,SUP=undulator:emqtest1_ps:,PLC=undulator:plctest1:,COIL=15"
+    seq emqComposite, "P=undulator:emqtest1:,CH=ch1,SUP=undulator:emqtest1_ps:,PLC=undulator:plctest1:,COIL=15,STATE=/epics/emq-state"
+
+`STATE`, optional, is a directory on a volume that outlives the container
+(the image creates `/epics/emq-state`, owned by `emq_composite`, so a new
+named volume mounted there takes that owner). See "At start".
 
 It sequences the composite's records, which belong to the instance
 (geecs-epics `services/undulator/supplies/emqtest1/config/`): the signed
@@ -171,9 +175,25 @@ instance's access security refuses setpoint and output puts while `busy` is
 1. A put that slips into the instant before is dropped when the sequence
 ends, not queued.
 
-**At start**, every channel is latched ("restarted: reset to resume") and
-nothing is written. A reset is accepted once the output's readback is
-trusted. A restart mid-sequence resumes nothing:
+**At start** nothing is written. With `STATE`, each channel keeps one file,
+`STATE/emq_<CH>.state`, written whole (a temporary file, fsync, rename,
+directory fsync), so a kill leaves the old file or the new one:
+
+| The file says | Written | At start |
+|---|---|---|
+| `dirty sequence` | before the first write of a polarity sequence; if it cannot be written, the put is refused ("refused: state file") and nothing is written | latched, "restarted mid-sequence: reset" |
+| `dirty latched` | at every abort and every latch at start | latched, "restarted while latched: reset" |
+| `clean coil=N` | at a sequence's end and at a reset (N the coil it left) | `relay_unknown` ("restarted: reading the relay", puts refused) until the coil's readback is trusted (read again, 2 s); then idle ("restarted: idle, as left") if it reads N, else latched ("restarted, relay moved: reset") |
+| no file | (a first start, a new volume) | latched, "restarted, no saved state: reset" |
+| anything else | | latched, "restarted, state unreadable: reset" |
+
+A file is only rewritten before the change it covers, so it is never older
+than the state it vouches for; never restore or copy one from elsewhere (to
+force a latch, delete it). A same-sign set and an output request are single
+writes that leave nothing half done, and do not dirty the file. Without
+`STATE` every channel latches at start ("restarted: reset to resume"). A
+reset is accepted once the output's readback is trusted. A restart
+mid-sequence resumes nothing, and latches:
 - after step 3, the output stays off;
 - during steps 1-2, the unit is left at 0 A with its output on;
 - the relay has not moved unless step 5 completed.

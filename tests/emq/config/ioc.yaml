@@ -5,7 +5,9 @@
 # relay, and one program instance. After iocInit the script resets, turns the
 # output on, sets +1 A, flips to -1 A, and prints the state, message and coil;
 # then an out-of-range put, and a flip with the current's readback frozen.
-# Short holds, so it runs in seconds.
+# Short holds, so it runs in seconds. STATE=/state: a first start, no state file
+# (tests/run-emq-test.sh mounts an empty directory there); restart.yaml then runs
+# the starts from a given file.
 ioc_name: emqtest
 description: emqComposite in CI, on local stand-ins
 
@@ -18,8 +20,9 @@ entities:
 
   - type: epics.PostStartupCommand
     command: |
-      seq emqComposite, "P=T:C:,CH=ch1,SUP=T:SUP:,PLC=T:PLC:,COIL=15"
+      seq emqComposite, "P=T:C:,CH=ch1,SUP=T:SUP:,PLC=T:PLC:,COIL=15,STATE=/state"
       epicsThreadSleep 3
+      dbgf T:C:message_ch1
       dbpf T:C:reset_ch1 1
       epicsThreadSleep 2
       dbpf T:C:output_ch1:SP 1
