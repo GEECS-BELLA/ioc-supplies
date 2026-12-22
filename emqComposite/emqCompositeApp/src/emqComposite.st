@@ -643,7 +643,7 @@ ss polarity {
         entry {
             efClear(reset_ev);                     /* only a reset after this abort clears it */
             unsaved = state_write(macValueGet("STATE"), macValueGet("CH"), "dirty latched\n");   /* a restart keeps the latch */
-            sprintf(msg, "ABORT %.22s", reason); pvPut(msg, SYNC);
+            sprintf(msg, "ABORT %.22s%s", reason, unsaved ? "; unsaved" : ""); pvPut(msg, SYNC);   /* a restart would not latch */
             step = 7;  pvPut(step, SYNC);
             busy = 1;  pvPut(busy, SYNC);          /* puts stay refused until reset */
         }

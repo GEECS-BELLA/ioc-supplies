@@ -66,36 +66,38 @@ check '"restarted, no saved state: reset"'
 [[ "$(cat "${STATE}/emq_ch1.state")" == "dirty latched" ]] || { echo "after the run the state file reads: $(cat "${STATE}/emq_ch1.state")"; exit 1; }
 # start <file content>: a start from that state file (restart.yaml); prints the DBF lines with inner spaces kept
 start() {
-  rm -f "${STATE}/emq_ch1.state"                         # the container's (root's) file: replaced, not rewritten
-  printf '%s' "$1" > "${STATE}/emq_ch1.state"
   $docker run --rm --security-opt=label=disable -v "${THIS}/emq/config:/epics/ioc/config:ro" \
       -v "${THIS}/emq/restart.yaml:/epics/ioc/config/ioc.yaml:ro" -v "${STATE}:/state" \
-      "${TAG}" bash -c '${IOC}/start.sh' 2>&1 < /dev/null | grep -E '^DBF_' | sed -E 's/^(DBF_[A-Z]+:) */\1/; s/ *$//' | tr '\n' ' ' || true
+      "${TAG}" bash -c '${IOC}/start.sh' 2>&1 < /dev/null | grep -E '^DBF_|^MID ' | sed -E 's/^(DBF_[A-Z]+:) */\1/; s/ *$//' | tr '\n' ' ' || true
 }
-case_() {   # case_ <name> <file content> <expected DBF lines> <expected file after>
-  local got; got=$(start "$2")
+case_() {   # case_ <name> <file content> <expected DBF and MID lines> <expected file after>
+  rm -f "${STATE}/emq_ch1.state"                         # the container's (root's) file: replaced, not rewritten
+  printf '%s' "$2" > "${STATE}/emq_ch1.state" || exit 1
+  [[ "$(cat "${STATE}/emq_ch1.state")" == "${2%$'\n'}" ]] || { echo "restart, $1: the seed did not take"; exit 1; }
+  local got; got=$(start)
   echo "restart, $1: ${got}"
   [[ "${got}" == "$3" ]] || { echo "restart, $1: expected ${3}"; exit 1; }
   [[ "$(cat "${STATE}/emq_ch1.state")" == "$4" ]] || { echo "restart, $1: the file reads $(cat "${STATE}/emq_ch1.state")"; exit 1; }
 }
-# A clean file whose coil still reads as saved: idle at once, and the flip runs (the file then names the new coil).
+# A clean file whose coil still reads as saved: idle at once, and the flip runs: "dirty sequence" while it runs, then
+# the file names the new coil.
 case_ "clean" $'clean coil=0\n' \
-  'DBF_STRING:"idle" DBF_STRING:"restarted: idle, as left" DBF_DOUBLE:-1 DBF_STRING:"idle" DBF_STRING:"polarity neg, -1.000 A, off" DBF_STRING:"on" ' \
+  'DBF_STRING:"idle" DBF_STRING:"restarted: idle, as left" DBF_DOUBLE:-1 MID dirty sequence DBF_STRING:"idle" DBF_STRING:"polarity neg, -1.000 A, off" DBF_STRING:"on" ' \
   "clean coil=1"
 # A clean file naming the other coil: the relay moved while the IOC was down. Latched, nothing moves.
 case_ "relay moved" $'clean coil=1\n' \
-  'DBF_STRING:"aborted" DBF_STRING:"restarted, relay moved: reset" DBF_DOUBLE:-1 DBF_STRING:"aborted" DBF_STRING:"restarted, relay moved: reset" DBF_STRING:"off" ' \
+  'DBF_STRING:"aborted" DBF_STRING:"restarted, relay moved: reset" DBF_DOUBLE:-1 MID dirty latched DBF_STRING:"aborted" DBF_STRING:"restarted, relay moved: reset" DBF_STRING:"off" ' \
   "dirty latched"
 # Killed mid-sequence: latched.
 case_ "mid-sequence" $'dirty sequence\n' \
-  'DBF_STRING:"aborted" DBF_STRING:"restarted mid-sequence: reset" DBF_DOUBLE:-1 DBF_STRING:"aborted" DBF_STRING:"restarted mid-sequence: reset" DBF_STRING:"off" ' \
+  'DBF_STRING:"aborted" DBF_STRING:"restarted mid-sequence: reset" DBF_DOUBLE:-1 MID dirty latched DBF_STRING:"aborted" DBF_STRING:"restarted mid-sequence: reset" DBF_STRING:"off" ' \
   "dirty latched"
 # Latched before the restart: still latched.
 case_ "latched" $'dirty latched\n' \
-  'DBF_STRING:"aborted" DBF_STRING:"restarted while latched: reset" DBF_DOUBLE:-1 DBF_STRING:"aborted" DBF_STRING:"restarted while latched: reset" DBF_STRING:"off" ' \
+  'DBF_STRING:"aborted" DBF_STRING:"restarted while latched: reset" DBF_DOUBLE:-1 MID dirty latched DBF_STRING:"aborted" DBF_STRING:"restarted while latched: reset" DBF_STRING:"off" ' \
   "dirty latched"
 # Anything else in the file (an empty one, a stray line): latched.
 case_ "unreadable" $'clean\n' \
-  'DBF_STRING:"aborted" DBF_STRING:"restarted, state unreadable: reset" DBF_DOUBLE:-1 DBF_STRING:"aborted" DBF_STRING:"restarted, state unreadable: reset" DBF_STRING:"off" ' \
+  'DBF_STRING:"aborted" DBF_STRING:"restarted, state unreadable: reset" DBF_DOUBLE:-1 MID dirty latched DBF_STRING:"aborted" DBF_STRING:"restarted, state unreadable: reset" DBF_STRING:"off" ' \
   "dirty latched"
 echo "emqComposite test passed"
